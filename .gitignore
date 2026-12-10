@@ -23,3 +23,8 @@ __pycache__/
 *.log
 .env
 .env.*
+
+# commute console runtime artifacts
+var/
+*.bin
+*.tmp

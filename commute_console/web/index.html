@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>通勤模型控制台 · 席位可切换</title>
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <div class="logo">通</div>
+    <div>
+      <h1>通勤模型控制台</h1>
+      <p class="subtitle">全局批次唯一归属 · 席位规模随时切换 · 恢复 / 归并 / 路线版本全链路可审计</p>
+    </div>
+  </div>
+  <div class="top-actions">
+    <span id="reportBadge" class="badge badge-muted">验收未运行</span>
+    <button id="btnVerify" class="btn btn-primary">运行全量验收</button>
+    <button id="btnRefresh" class="btn">刷新数据</button>
+  </div>
+</header>
+
+<div id="jobBar" class="job-bar hidden">
+  <span class="spinner"></span>
+  <span id="jobText">后台任务运行中…</span>
+  <button id="jobDetailToggle" class="link-btn">详情</button>
+  <pre id="jobError" class="job-error hidden"></pre>
+</div>
+
+<nav class="tabs">
+  <button class="tab active" data-tab="map">地图逐站对比</button>
+  <button class="tab" data-tab="lineage">批次行程倒查</button>
+  <button class="tab" data-tab="seats">席位与性能</button>
+  <button class="tab" data-tab="report">验收报告</button>
+</nav>
+
+<main>
+  <!-- ===================== MAP ===================== -->
+  <section id="tab-map" class="tab-panel active">
+    <div class="map-layout">
+      <aside class="panel controls">
+        <h2>对比配置</h2>
+        <label>预测来源
+          <select id="mapRun"></select>
+        </label>
+        <label>全局步骤
+          <select id="mapStep"></select>
+        </label>
+        <label>着色模式
+          <select id="mapMode">
+            <option value="pred">预测值（盲站需求指数）</option>
+            <option value="diff">与集中参考的绝对误差</option>
+          </select>
+        </label>
+        <label class="check"><input type="checkbox" id="mapRoutes" checked> 叠加已发布路线建议</label>
+        <label>路线快照
+          <select id="routeStep"></select>
+        </label>
+        <div class="legend">
+          <div class="legend-bar" id="colorLegend"></div>
+          <div class="legend-labels"><span id="legendMin">0</span><span id="legendMax">1</span></div>
+        </div>
+        <div id="mapBanner" class="banner"></div>
+        <div id="stationDetail" class="station-detail">
+          <p class="muted">点击地图上的站点查看该站在各运行中的预测与误差。</p>
+        </div>
+      </aside>
+
+      <div class="map-stage panel">
+        <div class="map-meta">
+          <span id="mapTitle">地图</span>
+          <span id="mapVersion" class="badge"></span>
+          <span id="mapStepInfo" class="muted"></span>
+        </div>
+        <svg id="mapSvg" viewBox="0 0 1000 680" preserveAspectRatio="xMidYMid meet"></svg>
+        <div class="map-legend-lines" id="lineLegend"></div>
+      </div>
+
+      <aside class="panel compare-table-wrap">
+        <h2>32 个盲站预测对比 <span class="muted" id="tableStep"></span></h2>
+        <div class="table-scroll">
+          <table id="stationTable" class="data-table compact">
+            <thead><tr><th>站点</th><th>本运行</th><th>集中参考</th><th>|误差|</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </aside>
+    </div>
+
+    <div class="panel routes-panel">
+      <h2>每两步发布的路线建议 <span class="muted" id="routePairInfo"></span></h2>
+      <div id="routeList" class="route-list"></div>
+    </div>
+  </section>
+
+  <!-- ===================== LINEAGE ===================== -->
+  <section id="tab-lineage" class="tab-panel">
+    <div class="panel">
+      <div class="filter-row">
+        <label>运行
+          <select id="linRun"></select>
+        </label>
+        <label>全局步骤
+          <select id="linStep"></select>
+        </label>
+        <span id="linAudit" class="badge"></span>
+        <span id="linSummary" class="muted"></span>
+      </div>
+      <div id="receiptCoverage" class="receipt-grid"></div>
+      <h3>该步实际吃进的行程（按全局规范顺序）</h3>
+      <div class="table-scroll">
+        <table id="lineageTable" class="data-table">
+          <thead><tr><th>#</th><th>行程 ID</th><th>上车站</th><th>下车站</th><th>小时</th><th>高峰</th><th>周末</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <div class="pager">
+        <button id="linPrev" class="btn">上一页</button>
+        <span id="linPageInfo"></span>
+        <button id="linNext" class="btn">下一页</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== SEATS ===================== -->
+  <section id="tab-seats" class="tab-panel">
+    <div class="seat-grid">
+      <div class="panel metric-card" id="recoveryCard"></div>
+      <div class="panel">
+        <h2>席位负载探针（独立 10 轮）</h2>
+        <div id="balanceCards" class="balance-cards"></div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>20 万条战役 · 恢复后 10 轮逐席负载 <span class="muted">（4 核固定亲和）</span></h2>
+      <div id="campaignRounds" class="round-grid"></div>
+    </div>
+
+    <div class="panel live-panel">
+      <h2>交互式席位切换（20 万条 · 自然 10×20k 批次）</h2>
+      <div class="filter-row">
+        <label>当前席位
+          <select id="liveSeats">
+            <option value="2">2 席</option>
+            <option value="3">3 席</option>
+            <option value="4" selected>4 席</option>
+          </select>
+        </label>
+        <button id="liveStart" class="btn btn-primary">启动席位会话</button>
+        <button id="liveResize" class="btn">切换席数（保留进度）</button>
+        <button id="liveRound" class="btn">跑下一轮</button>
+        <button id="liveAll" class="btn">自动连跑剩余轮</button>
+        <span id="liveStatus" class="muted"></span>
+      </div>
+      <div id="liveRounds" class="round-grid"></div>
+    </div>
+  </section>
+
+  <!-- ===================== REPORT ===================== -->
+  <section id="tab-report" class="tab-panel">
+    <div class="panel">
+      <div class="report-head">
+        <h2>验收检查清单</h2>
+        <div id="reportSummary" class="report-summary"></div>
+      </div>
+      <div id="reportChecks" class="check-list"></div>
+    </div>
+  </section>
+</main>
+
+<footer class="footer">
+  <span>commute_console · 纯 Python 标准库 + 多进程席位 · 数据与存档均在本地 var/ 与 data/</span>
+  <span id="footerTime"></span>
+</footer>
+
+<script src="/app.js"></script>
+</body>
+</html>
