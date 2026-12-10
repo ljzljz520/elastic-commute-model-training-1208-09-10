@@ -33,6 +33,7 @@
   <button class="tab active" data-tab="map">地图逐站对比</button>
   <button class="tab" data-tab="lineage">批次行程倒查</button>
   <button class="tab" data-tab="seats">席位与性能</button>
+  <button class="tab" data-tab="patrol">路巡派单</button>
   <button class="tab" data-tab="report">验收报告</button>
 </nav>
 
@@ -159,6 +160,80 @@
     </div>
   </section>
 
+  <!-- ===================== PATROL ===================== -->
+  <section id="tab-patrol" class="tab-panel">
+    <div class="panel patrol-hero">
+      <div class="patrol-kpis" id="patrolKpis">
+        <div class="patrol-kpi"><span class="kpi-label">300 万记录筛选</span><span class="kpi-value" id="pkPerf">—</span><span class="kpi-sub" id="pkPerfSub">读档 map-v9 实时评分</span></div>
+        <div class="patrol-kpi"><span class="kpi-label">候选 / 真实超限</span><span class="kpi-value" id="pkCand">—</span><span class="kpi-sub" id="pkCandSub">阈值 120s · 取偏差 Top100</span></div>
+        <div class="patrol-kpi"><span class="kpi-label">24 张现场签</span><span class="kpi-value" id="pkSign">—</span><span class="kpi-sub" id="pkSignSub">独立签哈希逐条核对</span></div>
+        <div class="patrol-kpi"><span class="kpi-label">续训一步一致性</span><span class="kpi-value" id="pkCons">—</span><span class="kpi-sub" id="pkConsSub">逐班次延误偏差 ≤ 0.15s</span></div>
+        <div class="patrol-kpi"><span class="kpi-label">派工决策</span><span class="kpi-value" id="pkDecisions">—</span><span class="kpi-sub">批准 / 拒绝 / 结案拦截</span></div>
+      </div>
+      <div class="filter-row patrol-actions">
+        <button id="patrolRun" class="btn btn-primary">运行路巡验收（读档实时筛选 + 复核台账）</button>
+        <button id="patrolReset" class="btn">重置复核队列（保留结案登记）</button>
+        <span id="patrolJob" class="muted"></span>
+        <span id="patrolGateBadge" class="badge badge-muted">版本闸门未加载</span>
+      </div>
+    </div>
+
+    <div class="patrol-grid-2">
+      <div class="panel">
+        <h2>一致性校验 · 第一步：同权重续训一步（单进程 vs 4 席位分区）</h2>
+        <div id="patrolConsistency" class="patrol-consistency"></div>
+      </div>
+      <div class="panel">
+        <h2>版本闸门 · 训练席位切换新旧预测竞态仲裁</h2>
+        <div id="patrolFeed" class="patrol-feed"></div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="filter-row patrol-review-head">
+        <h2 style="margin:0">队长逐条复核 <span class="muted">每条挂当时预测版本与可核对车载时刻</span></h2>
+        <span id="patrolQueueCount" class="badge badge-muted">未加载</span>
+        <label class="check"><input type="checkbox" id="patrolCheckAll"> 全选待审</label>
+        <button id="patrolApproveSel" class="btn btn-primary">批准所选 → 路巡席</button>
+        <button id="patrolRejectSel" class="btn">拒绝所选</button>
+        <span id="patrolActionMsg" class="patrol-action-msg"></span>
+      </div>
+      <div class="table-scroll patrol-table-wrap">
+        <table class="data-table patrol-table">
+          <thead><tr>
+            <th class="col-check"></th>
+            <th class="col-rank">#</th>
+            <th>班次 / 线路</th>
+            <th>上下车站</th>
+            <th>计划时刻</th>
+            <th>当时预测版本与预测时刻</th>
+            <th>车载 GPS/ITS 实车时刻</th>
+            <th class="num">偏差(s)</th>
+            <th>独立现场签</th>
+            <th>状态 / 任务</th>
+            <th>复核操作</th>
+          </tr></thead>
+          <tbody id="patrolRows">
+            <tr><td colspan="11" class="muted patrol-empty">正在加载路巡状态…</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="patrol-grid-2">
+      <div class="panel">
+        <h2>路巡席收件队列 <span id="patrolInboxCount" class="badge badge-ok">0</span></h2>
+        <p class="muted">仅队长批准的新任务写入 <code>road_patrol_inbox.jsonl</code>；重复批准幂等，不产生重复任务。</p>
+        <div id="patrolInbox" class="patrol-task-list"></div>
+      </div>
+      <div class="panel">
+        <h2>人工已结案班次 <span id="patrolClosedCount" class="badge badge-warn">0</span></h2>
+        <p class="muted">结案班次永久拦截：筛选入队即标 <code>already_closed</code>，任何批准路径都会被拒绝。</p>
+        <div id="patrolClosed" class="patrol-closed-list"></div>
+      </div>
+    </div>
+  </section>
+
   <!-- ===================== REPORT ===================== -->
   <section id="tab-report" class="tab-panel">
     <div class="panel">
@@ -177,5 +252,6 @@
 </footer>
 
 <script src="/app.js"></script>
+<script src="/patrol.js"></script>
 </body>
 </html>

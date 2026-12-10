@@ -14,10 +14,12 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse, parse_qs
 
-from . import model, scenarios, data, verify as verify_mod
+from . import model, scenarios, data, verify as verify_mod, patrol
 from .checkpoint import load_json, RUNS_DIR, VAR_DIR
 
 WEB_DIR = Path(__file__).resolve().parent / "web"
+
+PATROL_MUTATION_LOCK = threading.Lock()
 
 CONTENT_TYPES = {
     ".html": "text/html; charset=utf-8",
@@ -66,7 +68,7 @@ def _run_background_job(name: str, fn):
 
 def _safe_summary(name, result):
     if isinstance(result, dict):
-        if name == "verify":
+        if name in ("verify", "patrol"):
             return result.get("summary")
         return {"name": result.get("name", name),
                 "audit_ok": result.get("audit", {}).get("ok") if isinstance(result.get("audit"), dict) else None,
@@ -86,6 +88,7 @@ SCENARIO_FNS = {
     "balance2": lambda: scenarios.run_balance_check(2),
     "balance3": lambda: scenarios.run_balance_check(3),
     "verify": verify_mod.run_all,
+    "patrol": patrol.run_patrol_acceptance,
 }
 
 
@@ -162,8 +165,12 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if path == "/" or path == "/index.html":
                 return self._send_file(WEB_DIR / "index.html")
-            if path in ("/app.js", "/styles.css"):
+            if path in ("/app.js", "/styles.css", "/patrol.js"):
                 return self._send_file(WEB_DIR / path.lstrip("/"))
+            if path == "/api/patrol/state":
+                return self._send_json(patrol.server_state())
+            if path == "/api/patrol/inbox":
+                return self._send_json({"tasks": patrol.read_dispatch_inbox()})
             if path == "/api/network":
                 return self._send_json(model.network_payload())
             if path == "/api/state":
@@ -227,9 +234,50 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/live/all":
                 rounds = scenarios.LIVE.run_all(body.get("seats"))
                 return self._send_json({"rounds": rounds, "status": scenarios.LIVE.status()})
+            if path == "/api/patrol/decide":
+                return self._patrol_decide(body, batch=False)
+            if path == "/api/patrol/decide-batch":
+                return self._patrol_decide(body, batch=True)
+            if path == "/api/patrol/reset-queue":
+                with PATROL_MUTATION_LOCK:
+                    snap = patrol.reset_review_queue()
+                return self._send_json({"reset": True, "counts": snap["counts"],
+                                        "total_items": snap["total_items"]})
             self.send_error(404, "unknown route")
         except Exception:
             self._send_json({"error": traceback.format_exc(limit=5)}, status=500)
+
+    def _patrol_decide(self, body: dict, *, batch: bool):
+        decision = str(body.get("decision", "")).strip()
+        by = str(body.get("by", "队长·林岚")).strip() or "队长·林岚"
+        reason = body.get("reason")
+        if decision not in ("approve", "reject", "close"):
+            return self._send_json({"error": f"invalid decision {decision!r}"}, status=400)
+        with PATROL_MUTATION_LOCK:
+            board = patrol.PatrolBoard()
+            if batch:
+                ids = body.get("candidate_ids") or []
+                if not isinstance(ids, list) or not ids:
+                    return self._send_json({"error": "candidate_ids must be a non-empty list"},
+                                          status=400)
+                counts = board.decide_many([str(x) for x in ids], decision,
+                                           by=by, reason=reason)
+                return self._send_json({"ok": True, "counts": counts,
+                                        "snapshot_counts": board.snapshot()["counts"]})
+            cid = str(body.get("candidate_id", ""))
+            if not cid:
+                return self._send_json({"error": "candidate_id required"}, status=400)
+            try:
+                item = board.decide(cid, decision, by=by, reason=reason)
+            except patrol.ClosedCaseError as exc:
+                return self._send_json({"error": "closed_case_blocked",
+                                        "detail": str(exc)}, status=409)
+            except KeyError:
+                return self._send_json({"error": f"unknown candidate {cid}"}, status=404)
+            return self._send_json({"ok": True, "item": {
+                "candidate_id": item["candidate_id"], "status": item["status"],
+                "decision": item.get("decision"), "task_id": item.get("task_id"),
+                "idempotent": bool(item.get("idempotent"))}})
 
     # ---------------------------------------------------------- lineage
     def _handle_lineage(self, q):

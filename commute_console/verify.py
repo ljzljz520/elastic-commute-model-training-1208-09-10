@@ -341,6 +341,20 @@ def run_all() -> dict:
             add(f"balance-seats{seats}", f"负载均衡探针（{seats} 席）", False,
                 traceback.format_exc(limit=5))
 
+    # 6. Road patrol dispatch assistant --------------------------------------
+    patrol_result = None
+    try:
+        from .patrol.scenario import run_patrol_acceptance
+        patrol_result = run_patrol_acceptance()
+        timings["patrol_acceptance_total_sec"] = patrol_result["elapsed_total_sec"]
+        timings["patrol_filter_sec"] = patrol_result["performance"]["elapsed_sec"]
+        for pc in patrol_result["checks"]:
+            add(pc["id"], pc["title"], pc["ok"], pc["detail"], pc.get("metric"))
+    except Exception:
+        add("patrol-acceptance-run",
+            "路巡派单助手端到端验收（3M 筛选 / 24 现场签 / 版本闸门 / 复核派单）",
+            False, traceback.format_exc(limit=8))
+
     # 5. Summary -----------------------------------------------------------
     passed = sum(1 for c in checks if c.ok)
     failed = len(checks) - passed
@@ -350,7 +364,11 @@ def run_all() -> dict:
         "summary": {"total": len(checks), "passed": passed, "failed": failed},
         "thresholds": {"pred_tolerance": TOL_PRED, "route_tolerance": TOL_ROUTE,
                        "recovery_budget_sec": RECOVERY_BUDGET_SEC,
-                       "stress_trips": data.STRESS_N},
+                       "stress_trips": data.STRESS_N,
+                       "patrol_records": 3_000_000,
+                       "patrol_signatures": 24,
+                       "patrol_filter_budget_sec": 1.6,
+                       "patrol_consistency_tol_sec": 0.15},
         "timings": timings,
         "checks": [c.to_dict() for c in checks],
         "artifacts": {
@@ -358,6 +376,12 @@ def run_all() -> dict:
             "half_checkpoint": str(data.CKPT_HALF),
             "stress_checkpoint": str(data.CKPT_STRESS_HALF),
             "runs_dir": str(data.RUNS_DIR),
+            "patrol_checkpoint": str(VAR_DIR / "ckpt_patrol.json"),
+            "patrol_arrivals": str(VAR_DIR / "arrivals_3m.bin"),
+            "patrol_signatures": str(data.DATA_DIR / "field_signatures.jsonl"),
+            "patrol_acceptance": str(VAR_DIR / "patrol" / "acceptance.json"),
+            "patrol_board": str(VAR_DIR / "patrol" / "board_state.json"),
+            "patrol_inbox": str(VAR_DIR / "patrol" / "road_patrol_inbox.jsonl"),
         },
     }
     save_json_atomic(VAR_DIR / "report.json", report)
@@ -385,6 +409,9 @@ def format_report(report: dict) -> str:
     if "stress_recovery_sec" in report.get("timings", {}):
         lines.append(f"恢复→首份全站预测耗时: {report['timings']['stress_recovery_sec']:.3f}s "
                      f"(预算 {RECOVERY_BUDGET_SEC}s)")
+    if "patrol_filter_sec" in report.get("timings", {}):
+        lines.append(f"路巡 300 万条→100 候选筛选耗时: "
+                     f"{report['timings']['patrol_filter_sec']:.3f}s (预算 1.600s)")
     lines.append("=" * 78)
     return "\n".join(lines)
 
